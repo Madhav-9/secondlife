@@ -1,0 +1,47 @@
+-- DrishtiConn Snowflake catalog and optional Cortex Search setup.
+-- All rows below are fictional Gwalior demo listings with illustrative INR prices.
+CREATE DATABASE IF NOT EXISTS DRISHTICONN;
+USE DATABASE DRISHTICONN;
+CREATE SCHEMA IF NOT EXISTS PUBLIC;
+USE SCHEMA PUBLIC;
+
+CREATE TABLE IF NOT EXISTS MATERIAL_LISTINGS (
+  LISTING_ID VARCHAR NOT NULL,
+  MATERIAL VARCHAR NOT NULL,
+  MATERIAL_TEXT VARCHAR NOT NULL,
+  PRICE_INR NUMBER(12, 2) NOT NULL,
+  WIDTH_MM NUMBER(8, 1) NOT NULL,
+  HEIGHT_MM NUMBER(8, 1) NOT NULL,
+  AREA_M2 NUMBER(12, 4) NOT NULL,
+  SUBURB VARCHAR NOT NULL,
+  UPDATED_AT TIMESTAMP_NTZ NOT NULL DEFAULT CURRENT_TIMESTAMP(),
+  CONSTRAINT PK_MATERIAL_LISTINGS PRIMARY KEY (LISTING_ID)
+);
+
+MERGE INTO MATERIAL_LISTINGS target
+USING (
+  SELECT 'DEMO-001' LISTING_ID, 'Birch plywood' MATERIAL, 'Birch plywood 18 mm clean panel' MATERIAL_TEXT, 520 PRICE_INR, 800 WIDTH_MM, 450 HEIGHT_MM, 0.3600 AREA_M2, 'Thatipur, Gwalior' SUBURB
+  UNION ALL SELECT 'DEMO-002', 'Birch plywood', 'Birch plywood 18 mm workshop offcut', 780, 900, 600, 0.5400, 'Morar, Gwalior'
+  UNION ALL SELECT 'DEMO-003', 'Hoop pine plywood', 'Hoop pine plywood 18 mm clean panel', 1200, 1220, 610, 0.7442, 'City Centre, Gwalior'
+) source
+ON target.LISTING_ID = source.LISTING_ID
+WHEN MATCHED THEN UPDATE SET
+  MATERIAL = source.MATERIAL, MATERIAL_TEXT = source.MATERIAL_TEXT,
+  PRICE_INR = source.PRICE_INR, WIDTH_MM = source.WIDTH_MM,
+  HEIGHT_MM = source.HEIGHT_MM, AREA_M2 = source.AREA_M2,
+  SUBURB = source.SUBURB, UPDATED_AT = CURRENT_TIMESTAMP()
+WHEN NOT MATCHED THEN INSERT
+  (LISTING_ID, MATERIAL, MATERIAL_TEXT, PRICE_INR, WIDTH_MM, HEIGHT_MM, AREA_M2, SUBURB)
+  VALUES (source.LISTING_ID, source.MATERIAL, source.MATERIAL_TEXT, source.PRICE_INR, source.WIDTH_MM, source.HEIGHT_MM, source.AREA_M2, source.SUBURB);
+
+-- Cortex Search is optional and requires a supported region/account plus warehouse privileges.
+CREATE OR REPLACE CORTEX SEARCH SERVICE MATERIAL_SEARCH
+  ON MATERIAL_TEXT
+  ATTRIBUTES (MATERIAL, PRICE_INR, AREA_M2, SUBURB)
+  WAREHOUSE = COMPUTE_WH
+  TARGET_LAG = '1 hour'
+  AS SELECT MATERIAL_TEXT, MATERIAL, PRICE_INR, AREA_M2, SUBURB
+     FROM MATERIAL_LISTINGS;
+
+-- Grant the PAT's role access to this database, schema, warehouse, and search service
+-- using your organisation's role names and least-privilege policy.
